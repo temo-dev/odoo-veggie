@@ -1,0 +1,69 @@
+version: "3.8"
+
+services:
+  db:
+    image: postgres:14
+    container_name: pg-odoo
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: odoo
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U odoo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    ports:
+      - "5432:5432"   # có thể bỏ nếu không cần truy cập từ ngoài
+    restart: unless-stopped
+
+  # === Sản xuất / staging: dùng image bạn build từ docker/Dockerfile
+  odoo:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: my-odoo:18
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8069:8069"
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: odoo
+      DB_PASSWORD: odoo
+      ADDONS_PATH: /mnt/extra-addons
+    volumes:
+      - odoo-data:/var/lib/odoo   # filestore (uploads, reports, v.v.)
+    restart: unless-stopped
+    profiles: ["prod"]
+
+  # === Dev nhanh: dùng image official + bind-mount addons & odoo.conf
+  odoo-dev:
+    image: odoo:18.0
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8070:8069"
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: odoo
+      DB_PASSWORD: odoo
+    volumes:
+      - ./addons:/mnt/extra-addons
+      - ./config/odoo.conf:/etc/odoo/odoo.conf
+      - odoo-dev-data:/var/lib/odoo
+    # đảm bảo Odoo đọc đúng file cấu hình vừa mount
+    command: ["odoo", "-c", "/etc/odoo/odoo.conf"]
+    restart: unless-stopped
+    profiles: ["dev"]
+
+volumes:
+  pgdata:
+  odoo-data:
+  odoo-dev-data:
